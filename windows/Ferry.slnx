@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Ferry.Core/Ferry.Core.csproj" />
+  <Project Path="Ferry.App/Ferry.App.csproj" />
+  <Project Path="Ferry.Probe/Ferry.Probe.csproj" />
+  <Project Path="Ferry.Tests/Ferry.Tests.csproj" />
+</Solution>

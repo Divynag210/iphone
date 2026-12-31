@@ -1,0 +1,303 @@
+<Window x:Class="Ferry.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Ferry.Desktop"
+        xmlns:transport="clr-namespace:Ferry.Core.Transport;assembly=Ferry.Core"
+        Title="Ferry" Width="1080" Height="780" MinWidth="780" MinHeight="580" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+        UseLayoutRounding="True" AllowDrop="True"
+        DragEnter="OnDrag" DragOver="OnDrag" DragLeave="OnDragLeave" Drop="OnDrop" PreviewKeyDown="OnKey" StateChanged="OnStateChanged">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="-1" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
+
+  <Window.Resources>
+    <DataTemplate x:Key="PhotoRowTemplate" DataType="{x:Type local:PhotoRow}">
+      <StackPanel>
+        <DockPanel Margin="0,18,0,10" LastChildFill="False" Visibility="{Binding IsHeading, Converter={StaticResource Show}}">
+          <TextBlock Text="{Binding Month}" FontFamily="{StaticResource Display}" FontSize="18" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding MonthCount}" Style="{StaticResource Quiet}" Margin="10,3,0,0"/>
+          <Button Content="Select month" Style="{StaticResource Plain}" DockPanel.Dock="Right" Padding="8,3" FontSize="13" Foreground="{DynamicResource Accent}" Click="OnMonth"/>
+        </DockPanel>
+        <ItemsControl x:Name="Pictures" ItemsSource="{Binding Tiles}" Focusable="False">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type local:PhotoTile}">
+              <ToggleButton Style="{StaticResource PhotoToggle}" IsChecked="{Binding IsSelected}" Click="OnPhoto" Margin="0,0,6,6"
+                            Width="{Binding DataContext.TileSize, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            Height="{Binding DataContext.TileSize, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Label}"/>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+      <DataTemplate.Triggers>
+        <!-- A heading knows its photos too, for Select month, but only the rows show them. -->
+        <DataTrigger Binding="{Binding IsHeading}" Value="True"><Setter TargetName="Pictures" Property="ItemsSource" Value="{x:Null}"/></DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <DataTemplate x:Key="FileTemplate" DataType="{x:Type local:FileRow}">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="34"/><ColumnDefinition/><ColumnDefinition Width="110"/><ColumnDefinition Width="160"/>
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="18" Foreground="{DynamicResource Accent}"/>
+        <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        <TextBlock Grid.Column="2" Text="{Binding Details}" Style="{StaticResource Quiet}" TextAlignment="Right"/>
+        <TextBlock Grid.Column="3" Text="{Binding Date}" Style="{StaticResource Quiet}" TextAlignment="Right"/>
+      </Grid>
+    </DataTemplate>
+
+    <DataTemplate x:Key="TransferTemplate" DataType="{x:Type local:TransferRow}">
+      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="4,11,14,11">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Left" Text="{Binding Arrow}" Style="{StaticResource Icon}" Foreground="{DynamicResource Accent}" Margin="0,0,16,0"/>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+            <Button Content="Cancel" Style="{StaticResource Plain}" FontSize="13" Click="OnCancel" Visibility="{Binding CanCancel, Converter={StaticResource Show}}"/>
+            <Button Content="Try again" Style="{StaticResource Plain}" FontSize="13" Click="OnRetry" Visibility="{Binding CanRetry, Converter={StaticResource Show}}"/>
+            <Button Content="Show" Style="{StaticResource Plain}" FontSize="13" Click="OnShow" Visibility="{Binding CanShow, Converter={StaticResource Show}}"/>
+          </StackPanel>
+          <StackPanel>
+            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="Detail" Text="{Binding Detail}" Style="{StaticResource Quiet}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+            <ProgressBar Value="{Binding Fraction, Mode=OneWay}" Margin="0,7,0,0" Visibility="{Binding IsRunning, Converter={StaticResource Show}}"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsFailed}" Value="True"><Setter TargetName="Detail" Property="Foreground" Value="{DynamicResource Bad}"/></DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Grid x:Name="Root">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="240"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <!-- The crossing -->
+    <Grid>
+      <local:CrossingView Kind="{Binding Kind}" IsMoving="{Binding Transfers.IsMoving}" ToPhone="{Binding Transfers.ToPhone}" Progress="{Binding Transfers.Progress}"/>
+      <StackPanel VerticalAlignment="Top" Margin="190,56,220,0">
+        <TextBlock Text="{Binding Title}" FontFamily="{StaticResource Display}" FontSize="25" FontWeight="SemiBold" Foreground="White" TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        <TextBlock Text="{Binding Subtitle}" Foreground="#D9EEF6F7" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,0"/>
+      </StackPanel>
+      <TextBlock Text="{Binding PhoneLabel}" Width="206" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,20" FontSize="13" Foreground="White" TextAlignment="Center"/>
+      <TextBlock Text="{Binding PcLabel}" Width="236" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,20" FontSize="13" Foreground="White" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      <DockPanel VerticalAlignment="Top" LastChildFill="False">
+        <Image Source="Assets/ferry.png" Width="20" Height="20" Margin="14,9,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <TextBlock Text="Ferry" Foreground="White" FontSize="13" Margin="0,10,0,0"/>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Caption}" Content="&#xE8BB;" Tag="#C42B1C" Click="OnClose" AutomationProperties.Name="Close"/>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Caption}" x:Name="MaximizeButton" Content="&#xE922;" Click="OnMaximize" AutomationProperties.Name="Maximize"/>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Caption}" Content="&#xE921;" Click="OnMinimize" AutomationProperties.Name="Minimize"/>
+      </DockPanel>
+    </Grid>
+
+    <!-- Tabs -->
+    <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="28,0,20,0">
+      <DockPanel LastChildFill="False">
+        <RadioButton Style="{StaticResource Tab}" GroupName="Tabs" Content="Photos" IsChecked="{Binding IsPhotos}"/>
+        <RadioButton Style="{StaticResource Tab}" GroupName="Tabs" Content="Files" IsChecked="{Binding IsFiles}"/>
+        <RadioButton Style="{StaticResource Tab}" GroupName="Tabs" IsChecked="{Binding IsTransfers}" AutomationProperties.Name="Transfers">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="Transfers"/>
+            <Border Background="{DynamicResource Signal}" CornerRadius="9" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="{Binding Transfers.HasActive, Converter={StaticResource Show}}">
+              <TextBlock Text="{Binding Transfers.Active}" Foreground="{DynamicResource Bg}" FontSize="12"/>
+            </Border>
+          </StackPanel>
+        </RadioButton>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Click="OnSettings" ToolTip="Settings" AutomationProperties.Name="Settings" VerticalAlignment="Center">
+          <TextBlock Text="&#xE713;" Style="{StaticResource Icon}"/>
+        </Button>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Click="OnOpenFolder" VerticalAlignment="Center" ToolTip="{Binding Settings.Destination}">
+          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE838;" Style="{StaticResource Icon}" Margin="0,0,8,0"/><TextBlock Text="Open folder"/></StackPanel>
+        </Button>
+      </DockPanel>
+    </Border>
+
+    <!-- Photos -->
+    <DockPanel Grid.Row="2" Visibility="{Binding ShowPhotos, Converter={StaticResource Show}}">
+      <DockPanel DockPanel.Dock="Top" Margin="22,12,28,0" LastChildFill="False">
+        <RadioButton Style="{StaticResource Segment}" GroupName="Filter" Content="All" IsChecked="{Binding Photos.All}"/>
+        <RadioButton Style="{StaticResource Segment}" GroupName="Filter" Content="Photos" IsChecked="{Binding Photos.OnlyPhotos}"/>
+        <RadioButton Style="{StaticResource Segment}" GroupName="Filter" Content="Videos" IsChecked="{Binding Photos.OnlyVideos}"/>
+        <Button DockPanel.Dock="Right" Content="Select all" Style="{StaticResource Plain}" Padding="8,3" FontSize="13" Foreground="{DynamicResource Accent}" Click="OnSelectAll"/>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding Photos.CountText}" Style="{StaticResource Quiet}" Margin="0,0,10,0"/>
+      </DockPanel>
+      <TextBlock DockPanel.Dock="Top" Text="{Binding Photos.Message}" Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="28,14,28,0" Visibility="{Binding Photos.HasMessage, Converter={StaticResource Show}}"/>
+      <ItemsControl x:Name="Grid" Style="{StaticResource LongList}" ItemsSource="{Binding Photos.Rows}" ItemTemplate="{StaticResource PhotoRowTemplate}" Padding="28,0,10,18" SizeChanged="OnGridSize"/>
+    </DockPanel>
+
+    <!-- Files -->
+    <DockPanel Grid.Row="2" Visibility="{Binding ShowFiles, Converter={StaticResource Show}}">
+      <DockPanel DockPanel.Dock="Top" Margin="28,14,28,6" LastChildFill="False">
+        <Button Style="{StaticResource Plain}" Click="OnUp" Margin="-10,0,4,0" ToolTip="Up" AutomationProperties.Name="Up" Visibility="{Binding Files.CanGoUp, Converter={StaticResource Show}}">
+          <TextBlock Text="&#xE72B;" Style="{StaticResource Icon}" FontSize="13"/>
+        </Button>
+        <TextBlock Text="{Binding Files.Heading}" FontFamily="{StaticResource Display}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
+      <Grid>
+        <ListBox x:Name="FileList" ItemsSource="{Binding Files.Items}" ItemTemplate="{StaticResource FileTemplate}" ItemContainerStyle="{StaticResource FileItem}" SelectionMode="Extended"
+                 Background="Transparent" BorderThickness="0" Padding="16,0,8,12" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnFileSelection" MouseDoubleClick="OnFileOpen"/>
+        <StackPanel VerticalAlignment="Center" MaxWidth="440" Margin="28" Visibility="{Binding Files.IsEmpty, Converter={StaticResource Show}}">
+          <TextBlock Text="Nothing here yet" FontFamily="{StaticResource Display}" FontSize="20" FontWeight="SemiBold" TextAlignment="Center"/>
+          <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"
+                     Text="Files you send land here. On the iPhone you find them in the Files app, under On My iPhone, Ferry. Anything you put there shows up on this PC."/>
+        </StackPanel>
+      </Grid>
+    </DockPanel>
+
+    <!-- Transfers -->
+    <DockPanel Grid.Row="2" Visibility="{Binding IsTransfers, Converter={StaticResource Show}}">
+      <DockPanel DockPanel.Dock="Top" Margin="28,12,28,0" LastChildFill="False">
+        <TextBlock Text="{Binding Transfers.Summary}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <Button DockPanel.Dock="Right" Content="Clear finished" Style="{StaticResource Plain}" FontSize="13" Click="OnClearFinished"/>
+        <Button DockPanel.Dock="Right" Content="Cancel all" Style="{StaticResource Plain}" FontSize="13" Click="OnCancelAll" Visibility="{Binding Transfers.HasActive, Converter={StaticResource Show}}"/>
+      </DockPanel>
+      <Grid>
+        <ItemsControl Style="{StaticResource LongList}" ItemsSource="{Binding Transfers.Rows}" ItemTemplate="{StaticResource TransferTemplate}" Padding="28,4,14,12"/>
+        <StackPanel VerticalAlignment="Center" MaxWidth="420" Visibility="{Binding Transfers.IsEmpty, Converter={StaticResource Show}}">
+          <TextBlock Text="No transfers yet" FontFamily="{StaticResource Display}" FontSize="20" FontWeight="SemiBold" TextAlignment="Center"/>
+          <TextBlock Text="Pick photos to copy, or drop files on this window to send them." Style="{StaticResource Quiet}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"/>
+        </StackPanel>
+      </Grid>
+    </DockPanel>
+
+    <!-- Getting connected -->
+    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Visibility="{Binding ShowStart, Converter={StaticResource Show}}">
+      <StackPanel MaxWidth="560" Margin="28,30" VerticalAlignment="Center">
+        <StackPanel Visibility="{Binding ShowSteps, Converter={StaticResource Show}}">
+          <TextBlock Text="Three steps to your first copy" FontFamily="{StaticResource Display}" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,18"/>
+          <DockPanel Margin="0,0,0,16">
+            <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource AccentSoft}" VerticalAlignment="Top" Margin="0,0,14,0"><TextBlock Text="1" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <StackPanel><TextBlock Text="Plug in your iPhone" FontWeight="SemiBold"/><TextBlock Text="Unlock it and tap Trust if it asks. Without a cable, join the same Wi-Fi as this PC." Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+          </DockPanel>
+          <DockPanel Margin="0,0,0,16">
+            <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource AccentSoft}" VerticalAlignment="Top" Margin="0,0,14,0"><TextBlock Text="2" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <StackPanel><TextBlock Text="Open Ferry on the iPhone" FontWeight="SemiBold"/><TextBlock Text="Keep it on screen while copying. iOS pauses apps you leave." Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+          </DockPanel>
+          <DockPanel>
+            <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource AccentSoft}" VerticalAlignment="Top" Margin="0,0,14,0"><TextBlock Text="3" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <StackPanel><TextBlock Text="Tap Allow when the codes match" FontWeight="SemiBold"/><TextBlock Text="Only the first time. After that they find each other." Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+          </DockPanel>
+          <Border Background="{DynamicResource AccentSoft}" CornerRadius="10" Padding="16,12" Margin="0,24,0,0" Visibility="{Binding ShowDriverHelp, Converter={StaticResource Show}}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="Get Apple Devices" Click="OnGetDriver" Margin="14,0,0,0" VerticalAlignment="Center"/>
+              <TextBlock Text="For the cable, Windows needs Apple's free Apple Devices app or iTunes. Neither is running on this PC." TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </DockPanel>
+          </Border>
+          <StackPanel Margin="0,24,0,0" Visibility="{Binding HasNearby, Converter={StaticResource Show}}">
+            <TextBlock Text="On this Wi-Fi" FontWeight="SemiBold" Margin="0,0,0,6"/>
+            <ItemsControl ItemsSource="{Binding Nearby}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type transport:NearbyPhone}">
+                  <DockPanel Margin="0,4">
+                    <Button DockPanel.Dock="Right" Content="Connect" Style="{StaticResource Primary}" Click="OnConnectNearby"/>
+                    <TextBlock Text="&#xE8EA;" Style="{StaticResource Icon}" Margin="0,0,12,0"/>
+                    <TextBlock VerticalAlignment="Center"><Run Text="{Binding Name, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Address, Mode=OneWay}" Foreground="{DynamicResource Muted}"/></TextBlock>
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel Visibility="{Binding ShowCode, Converter={StaticResource Show}}">
+          <ItemsControl ItemsSource="{Binding Digits}" HorizontalAlignment="Center" Focusable="False">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Width="58" Height="72" CornerRadius="10" Margin="5" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                  <TextBlock Text="{Binding}" FontFamily="{StaticResource Display}" FontSize="38" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="If your iPhone shows the same code, tap Allow on it. If the codes differ, tap Don't Allow." TextWrapping="Wrap" TextAlignment="Center" Margin="0,18,0,0"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0" Visibility="{Binding ShowConfirm, Converter={StaticResource Show}}">
+            <Button Content="The codes match" Style="{StaticResource Primary}" Click="OnCodesMatch"/>
+            <Button Content="They differ" Margin="10,0,0,0" Click="OnCodesDiffer"/>
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel Visibility="{Binding ShowDeclined, Converter={StaticResource Show}}">
+          <TextBlock Text="The iPhone said no" FontFamily="{StaticResource Display}" FontSize="22" FontWeight="SemiBold" TextAlignment="Center"/>
+          <TextBlock Text="If that was a slip, ask again and tap Allow this time." Style="{StaticResource Quiet}" TextAlignment="Center" Margin="0,6,0,18"/>
+          <Button Content="Ask again" Style="{StaticResource Primary}" HorizontalAlignment="Center" Click="OnTryAgain"/>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- What to do next -->
+    <Border Grid.Row="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="28,12,24,12">
+      <Grid>
+        <DockPanel x:Name="SendBar" LastChildFill="True">
+          <Button DockPanel.Dock="Right" Content="Choose files…" Click="OnChooseFiles"/>
+          <TextBlock Style="{StaticResource Icon}" Text="&#xE898;" Foreground="{DynamicResource Accent}" Margin="0,0,12,0"/>
+          <TextBlock x:Name="SendHint" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <DockPanel x:Name="CopyBar" LastChildFill="True" Visibility="Collapsed">
+          <Button DockPanel.Dock="Right" Content="Copy to this PC" Style="{StaticResource Primary}" Click="OnCopy"/>
+          <Button DockPanel.Dock="Right" Content="Clear" Style="{StaticResource Plain}" Margin="0,0,8,0" Click="OnClearSelection"/>
+          <TextBlock x:Name="CopyHint" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Grid>
+    </Border>
+
+    <!-- Dropping files -->
+    <Border x:Name="DropVeil" Grid.Row="1" Grid.RowSpan="3" Background="{DynamicResource Veil}" Visibility="Collapsed" IsHitTestVisible="False">
+      <Border Margin="28" CornerRadius="14" BorderBrush="White" BorderThickness="2">
+        <TextBlock Text="Drop to send to your iPhone" FontFamily="{StaticResource Display}" FontSize="26" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+    </Border>
+
+    <!-- Settings -->
+    <Grid Grid.Row="1" Grid.RowSpan="3" Visibility="{Binding ShowSettings, Converter={StaticResource Show}}">
+      <Border Background="{DynamicResource Veil}" MouseLeftButtonDown="OnCloseSettings"/>
+      <Border Width="440" HorizontalAlignment="Right" Background="{DynamicResource Surface}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="26,20">
+            <DockPanel Margin="0,0,0,18">
+              <Button DockPanel.Dock="Right" Content="Done" Click="OnSettings"/>
+              <TextBlock Text="Settings" FontFamily="{StaticResource Display}" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock Text="Copies from the iPhone go to" FontWeight="SemiBold"/>
+            <DockPanel Margin="0,8,0,22">
+              <Button DockPanel.Dock="Right" Content="Change…" Click="OnChangeFolder" Margin="10,0,0,0"/>
+              <TextBlock Text="{Binding Settings.Destination}" Style="{StaticResource Quiet}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Settings.Destination}"/>
+            </DockPanel>
+            <CheckBox IsChecked="{Binding Settings.Jpeg}" Margin="0,0,0,18">
+              <StackPanel><TextBlock Text="Copy photos as JPEG"/><TextBlock Text="Opens in every program. Off keeps the original HEIC." Style="{StaticResource Quiet}" TextWrapping="Wrap" HorizontalAlignment="Left"/></StackPanel>
+            </CheckBox>
+            <CheckBox IsChecked="{Binding Settings.Motion}" Margin="0,0,0,18">
+              <StackPanel><TextBlock Text="Include Live Photo videos"/><TextBlock Text="Adds the short clip as a separate file." Style="{StaticResource Quiet}" TextWrapping="Wrap" HorizontalAlignment="Left"/></StackPanel>
+            </CheckBox>
+            <CheckBox IsChecked="{Binding Settings.ToPhotos}" Margin="0,0,0,24">
+              <StackPanel><TextBlock Text="Put pictures I send into Photos"/><TextBlock Text="Videos too. Off puts them in the Files app." Style="{StaticResource Quiet}" TextWrapping="Wrap" HorizontalAlignment="Left"/></StackPanel>
+            </CheckBox>
+            <StackPanel Visibility="{Binding HasPairedPhones, Converter={StaticResource Show}}" Margin="0,0,0,22">
+              <TextBlock Text="Paired iPhones" FontWeight="SemiBold" Margin="0,0,0,4"/>
+              <ItemsControl ItemsSource="{Binding PairedPhones}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel Margin="0,4">
+                      <Button DockPanel.Dock="Right" Content="Forget" Style="{StaticResource Plain}" Foreground="{DynamicResource Bad}" Click="OnForget"/>
+                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <TextBlock Text="Connect by address" FontWeight="SemiBold"/>
+            <TextBlock Text="If Wi-Fi does not find the iPhone, type the address shown in Ferry's settings on it." Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,2,0,8"/>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="Connect" Click="OnConnectAddress" Margin="10,0,0,0"/>
+              <TextBox x:Name="Address" AutomationProperties.Name="iPhone address"/>
+            </DockPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

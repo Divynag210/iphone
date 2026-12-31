@@ -1,0 +1,114 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Test
+        run: dotnet test windows/Ferry.Tests -c Release --nologo > test.log 2>&1 && tail -3 test.log || { .github/report.sh "Windows tests" < test.log; exit 1; }
+      - name: Build Ferry.exe
+        run: dotnet publish windows/Ferry.App -c Release -r win-x64 -o publish --nologo > publish.log 2>&1 || { .github/report.sh "Windows build" < publish.log; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Ferry-Windows
+          path: publish/Ferry.exe
+          if-no-files-found: error
+
+  iphone:
+    name: iPhone app
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+      - name: Build Ferry.ipa
+        # Not signed here. Sideloadly signs it with the Apple ID of whoever installs it.
+        run: |
+          cd ios && mkdir -p build && xcodegen generate --quiet
+          xcodebuild build -project Ferry.xcodeproj -scheme Ferry -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO > build/device.log 2>&1 ||
+            { grep -E 'error:|BUILD FAILED' build/device.log | sort -u | ../.github/report.sh "iPhone build"; exit 1; }
+          mkdir build/Payload && cp -R build/device/Build/Products/Release-iphoneos/Ferry.app build/Payload/
+          cd build && zip -qry Ferry.ipa Payload
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Ferry-iPhone
+          path: ios/build/Ferry.ipa
+          if-no-files-found: error
+
+  transfers:
+    name: Real transfers, iOS ${{ matrix.ios }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, ios: 18 }
+          - { os: macos-26, ios: 26 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+      - name: Copy files between an iPhone simulator and the PC engine
+        run: |
+          export DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer
+          ios/check.sh ${{ matrix.ios }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens-ios-${{ matrix.ios }}
+          path: ios/build/check/*.png
+
+  release:
+    name: Publish downloads
+    if: github.ref == 'refs/heads/main'
+    needs: [windows, iphone, transfers]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+      - name: Update the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd files && zip -qr ../screens.zip screens-*)
+          printf '%s\n' \
+            '**Ferry.exe** is for Windows 10 and 11, **Ferry.ipa** for iPhones with iOS 17 or newer.' \
+            'How to install both: see the README.' '' "Built from $GITHUB_SHA." > notes.md
+          if gh release view latest > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit latest --notes-file notes.md
+          else
+            gh release create latest --target "$GITHUB_SHA" --title Ferry --notes-file notes.md
+          fi
+          gh release upload latest files/Ferry-Windows/Ferry.exe files/Ferry-iPhone/Ferry.ipa screens.zip --clobber

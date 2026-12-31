@@ -1,0 +1,20 @@
+# Local build tools (the .NET SDK and package cache live here)
+.tools/
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+publish/
+
+# Xcode (the project is generated from ios/project.yml)
+ios/*.xcodeproj/
+ios/Ferry/Info.plist
+ios/build/
+DerivedData/
+.DS_Store
+
+# Output
+*.ipa
+*.ferrypart

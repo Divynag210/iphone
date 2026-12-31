@@ -1,0 +1,89 @@
+#!/bin/bash
+# Starts Ferry in an iPhone simulator and runs real transfers against it, with the same engine
+# the Windows app uses. Needs a Mac with Xcode, XcodeGen and the .NET 10 SDK.
+# Usage: ios/check.sh [major iOS version]
+set -euo pipefail
+cd "$(dirname "$0")"
+major=${1:-26}
+app=app.ferrylink.Ferry
+out=$PWD/build/check
+rm -rf "$out"
+mkdir -p "$out"
+
+fail() { # title, then the text on stdin
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then ../.github/report.sh "$1 (iOS $major)"; else echo "$1"; cat; fi
+  exit 1
+}
+
+phone=$(xcrun simctl list devices available -j | jq -r --arg ios "iOS-$major-" '
+  [.devices | to_entries[] | select(.key | contains($ios)) | (.key | split("-") | last | tonumber) as $minor
+   | .value[] | select(.name | test("^iPhone 1[0-9]$")) | {$minor, udid}] | sort_by(.minor) | last.udid')
+xcrun simctl boot "$phone" 2> /dev/null || true
+
+# Both builds and the simulator's start-up run side by side.
+dotnet build ../windows/Ferry.Probe -c Release -o build/probe --nologo > "$out/probe.log" 2>&1 & probe_build=$!
+xcodegen generate --quiet
+xcodebuild build -project Ferry.xcodeproj -scheme Ferry -configuration Debug -destination "id=$phone" \
+  -derivedDataPath build/simulator CODE_SIGN_IDENTITY=- > "$out/build.log" 2>&1 ||
+  { grep -E 'error:|BUILD FAILED' "$out/build.log" | sort -u | fail "Swift errors"; }
+{ grep -E 'warning:' "$out/build.log" | grep -v appintents | sort -u || true; } | head -30
+wait $probe_build || fail "Probe build" < "$out/probe.log"
+xcrun simctl bootstatus "$phone" -b > /dev/null
+
+# Something to copy: a picture that must arrive byte for byte, and a short video.
+icon=Ferry/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+sips -s format jpeg "$icon" --out "$out/to-photos.jpg" > /dev/null
+sips -s format heic "$icon" --out "$out/expected.heic" > /dev/null 2>&1 || cp "$out/to-photos.jpg" "$out/expected.heic"
+xcrun simctl io "$phone" recordVideo --codec=h264 --force "$out/clip.mov" > /dev/null 2>&1 & clip=$!
+sleep 4
+kill -INT $clip 2> /dev/null || true
+wait $clip || true
+xcrun simctl addmedia "$phone" "$out/clip.mov" || echo "No video on this machine."
+xcrun simctl addmedia "$phone" "$out/expected.heic"
+
+xcrun simctl install "$phone" build/simulator/Build/Products/Debug-iphonesimulator/Ferry.app
+xcrun simctl privacy "$phone" grant photos $app
+xcrun simctl privacy "$phone" grant photos-add $app
+
+shot() { xcrun simctl io "$phone" screenshot "$out/$1.png" > /dev/null 2>&1 || true; }
+start() { xcrun simctl launch --stdout="$out/app.log" --stderr="$out/app.log" "$phone" $app > /dev/null; }
+until_says() { for _ in $(seq 240); do grep -qs "$1" "$out/check.log" && return; sleep 0.25; done; }
+check() { dotnet build/probe/ferry-probe.dll check --host 127.0.0.1 --state "$out/pairing.json" "$@" > "$out/check.log" 2>&1; }
+judge() { # result, title
+  cat "$out/check.log"
+  [ "$1" = 0 ] && return
+  crash=$(ls -t ~/Library/Logs/DiagnosticReports/Ferry-*.ips 2> /dev/null | head -1 || true)
+  { cat "$out/check.log"; echo "--- app"; tail -c 900 "$out/app.log" 2> /dev/null || true; [ -n "$crash" ] && echo "crashed: $crash"; } | fail "$2"
+}
+
+echo "== First connection"
+SIMCTL_CHILD_FERRY_AUTO_ALLOW=4 SIMCTL_CHILD_FERRY_DEMO_OUTBOX=1 start
+sleep 3
+shot 1-ready
+check --expect-photo "$out/expected.heic" --save-photo "$out/to-photos.jpg" --expect-outbox --show & running=$!
+until_says "code"
+sleep 1.5
+shot 2-pairing
+until_says "slow upload"
+sleep 5
+shot 3-copying
+result=0; wait $running || result=$?
+judge $result "Transfers"
+
+echo "== Started again, it must remember the PC"
+xcrun simctl terminate "$phone" $app
+xcrun simctl ui "$phone" appearance dark
+start
+check --quick & running=$!
+until_says "Connected"
+sleep 1
+shot 4-dark
+result=0; wait $running || result=$?
+judge $result "After a restart"
+
+echo "== Back from the background"
+xcrun simctl launch "$phone" com.apple.mobilesafari > /dev/null
+sleep 40 # iOS takes the background time away after about 30 seconds.
+start
+result=0; check --quick || result=$?
+judge $result "After the background"
