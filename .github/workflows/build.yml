@@ -48,29 +48,7 @@ jobs:
           if-no-files-found: error
 
   iphone:
-    name: iPhone app
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
-      - name: Build Ferry.ipa
-        # Not signed here. Sideloadly signs it with the Apple ID of whoever installs it.
-        run: |
-          cd ios && mkdir -p build && xcodegen generate --quiet
-          xcodebuild build -project Ferry.xcodeproj -scheme Ferry -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO > build/device.log 2>&1 ||
-            { grep -E 'error:|BUILD FAILED' build/device.log | sort -u | ../.github/report.sh "iPhone build"; exit 1; }
-          mkdir build/Payload && cp -R build/device/Build/Products/Release-iphoneos/Ferry.app build/Payload/
-          cd build && zip -qry Ferry.ipa Payload
-      - uses: actions/upload-artifact@v7
-        with:
-          name: Ferry-iPhone
-          path: ios/build/Ferry.ipa
-          if-no-files-found: error
-
-  transfers:
-    name: Real transfers, iOS ${{ matrix.ios }}
+    name: iPhone app, iOS ${{ matrix.ios }}
     strategy:
       fail-fast: false
       matrix:
@@ -85,10 +63,31 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
-      - name: Copy files between an iPhone simulator and the PC engine
+      - run: echo "DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Build and start the iPhone simulator
+        run: ios/check.sh ${{ matrix.ios }} prepare
+      - name: Pair and copy both ways
+        run: ios/check.sh ${{ matrix.ios }} transfers
+      - name: Restart the app
+        run: ios/check.sh ${{ matrix.ios }} restart
+      - name: Leave the app and come back
+        run: ios/check.sh ${{ matrix.ios }} background
+      - name: Build Ferry.ipa
+        # Not signed here. Sideloadly signs it with the Apple ID of whoever installs it.
+        if: matrix.ios == 26
         run: |
-          export DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer
-          ios/check.sh ${{ matrix.ios }}
+          cd ios
+          xcodebuild build -project Ferry.xcodeproj -scheme Ferry -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO > build/device.log 2>&1 ||
+            { grep -E 'error:|BUILD FAILED' build/device.log | sort -u | ../.github/report.sh "iPhone build"; exit 1; }
+          mkdir build/Payload && cp -R build/device/Build/Products/Release-iphoneos/Ferry.app build/Payload/
+          cd build && zip -qry Ferry.ipa Payload
+      - uses: actions/upload-artifact@v7
+        if: matrix.ios == 26
+        with:
+          name: Ferry-iPhone
+          path: ios/build/Ferry.ipa
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -98,7 +97,7 @@ jobs:
   release:
     name: Publish downloads
     if: github.ref == 'refs/heads/main'
-    needs: [windows, iphone, transfers]
+    needs: [windows, iphone]
     runs-on: ubuntu-latest
     permissions:
       contents: write
