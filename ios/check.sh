@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 major=${1:-26}
 app=app.ferrylink.Ferry
-out=$PWD/build/check
+out=$PWD/build/check-$major
 phone=$(cat "$out/phone" 2> /dev/null || true)
 
 fail() { # title, then the text on stdin
