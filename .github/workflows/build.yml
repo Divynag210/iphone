@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - run: .github/prepare-mac.sh
+      - run: bash .github/prepare-mac.sh
       - name: Build Ferry.ipa
         # Not signed here. Sideloadly signs it with the Apple ID of whoever installs it.
         run: |
@@ -83,7 +83,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - run: .github/prepare-mac.sh
+      - run: bash .github/prepare-mac.sh
       - name: Build and start the iPhone simulator
         run: ios/check.sh ${{ matrix.ios }} prepare
       - name: Pair and copy both ways
