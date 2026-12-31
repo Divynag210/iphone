@@ -31,6 +31,16 @@ jobs:
         run: dotnet test windows/Ferry.Tests -c Release --nologo > test.log 2>&1 && tail -3 test.log || { .github/report.sh "Windows tests" < test.log; exit 1; }
       - name: Build Ferry.exe
         run: dotnet publish windows/Ferry.App -c Release -r win-x64 -o publish --nologo > publish.log 2>&1 || { .github/report.sh "Windows build" < publish.log; exit 1; }
+      - name: Press its buttons, with a pretend iPhone
+        run: |
+          dotnet build windows/Ferry.Probe -c Release -o probe -v q --nologo
+          powershell -NoProfile -ExecutionPolicy Bypass -File windows/check-window.ps1 publish/Ferry.exe probe/ferry-probe.exe screens > window.log 2>&1 && cat window.log ||
+            { .github/report.sh "Windows app" < window.log; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens-windows
+          path: screens
       - uses: actions/upload-artifact@v7
         with:
           name: Ferry-Windows
