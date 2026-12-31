@@ -17,7 +17,7 @@ struct PairingView: View {
                     .font(.subheadline).foregroundStyle(Theme.muted)
                 VStack(spacing: 10) {
                     Button("Allow") { model.answer(request, allow: true) }.buttonStyle(WideButton(isMain: true))
-                    Button("Don't allow") { model.answer(request, allow: false) }.buttonStyle(WideButton())
+                    Button("Don't Allow") { model.answer(request, allow: false) }.buttonStyle(WideButton())
                 }
             }
             .multilineTextAlignment(.center)

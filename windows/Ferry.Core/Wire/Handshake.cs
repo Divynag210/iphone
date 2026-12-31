@@ -12,7 +12,10 @@ public sealed record Secured(SecureChannel Channel, Peer Peer, byte[] PairKey);
 
 public sealed class NotPairedException() : Exception("This iPhone and PC are not paired.");
 
-public sealed class PairingDeclinedException(string message) : Exception(message);
+public sealed class PairingDeclinedException(string message, bool onThisPc = false) : Exception(message)
+{
+    public bool OnThisPc { get; } = onThisPc;
+}
 
 /// <summary>Pairing and reconnecting, as described in docs/PROTOCOL.md.</summary>
 public static class Handshake
@@ -39,7 +42,7 @@ public static class Handshake
         var verdict = await ReceiveAsync(stream, null, ct);
         if (verdict.Type != "allow") throw new PairingDeclinedException("Pairing was declined on the iPhone.");
         if (!Same(verdict.Mac, keys.PhoneMac)) throw new CryptographicException("The iPhone could not prove who it is.");
-        if (!await confirm(ct)) throw new PairingDeclinedException("Pairing was cancelled on this PC.");
+        if (!await confirm(ct)) throw new PairingDeclinedException("Pairing was cancelled on this PC.", onThisPc: true);
         await SendAsync(stream, new() { Type = "auth", Mac = keys.PcMac }, ct);
         return new Secured(new SecureChannel(stream, keys.PcToPhone, keys.PhoneToPc), peer, pairKey);
     }

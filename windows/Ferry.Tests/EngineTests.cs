@@ -93,6 +93,22 @@ public sealed class PairingTests : EngineTest
     }
 
     [Fact]
+    public async Task Wifi_refusal_is_shown_and_can_be_asked_again()
+    {
+        int asked = 0;
+        _usb.Plugged = false;
+        _phone.Allow = (_, _) => Task.FromResult(++asked > 1);
+        _link.StatusChanged += s => { if (s.ConfirmHere) _link.AnswerPairing(true); };
+        _link.Start();
+        _link.Connect(new IPEndPoint(IPAddress.Loopback, _phone.Port));
+        await Until(() => _link.Status.State == LinkState.Declined);
+        await Task.Delay(1500);
+        Assert.Equal(1, asked);
+        _link.TryAgain();
+        await Connected(LinkKind.Wifi);
+    }
+
+    [Fact]
     public async Task Says_so_when_the_app_is_closed()
     {
         _usb.AppOpen = false;

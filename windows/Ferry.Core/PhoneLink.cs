@@ -250,10 +250,10 @@ public sealed class PhoneLink(PairingStore store, UsbMux? usb = null) : IAsyncDi
         {
             secured = await SecureAsync(route, ct);
         }
-        catch (PairingDeclinedException)
+        catch (PairingDeclinedException e)
         {
-            if (route.Udid is not null) lock (_gate) _declined.Add(route.Udid);
-            _wanted = null;
+            if (route.Udid is not null) lock (_gate) _declined.Add(route.Udid); // FindCableAsync shows it until the cable is pulled.
+            else await ShowWifiRefusalAsync(e.OnThisPc, ct);
             return;
         }
         catch (Exception) when (!ct.IsCancellationRequested)
@@ -288,6 +288,18 @@ public sealed class PhoneLink(PairingStore store, UsbMux? usb = null) : IAsyncDi
             session.End();
             Show(new LinkStatus { State = LinkState.Searching });
         }
+    }
+
+    /// <summary>Shows for a moment that the phone said no. Asking again meanwhile keeps the address.</summary>
+    async Task ShowWifiRefusalAsync(bool onThisPc, CancellationToken ct)
+    {
+        while (_wake.Wait(0, CancellationToken.None)) { }
+        if (!onThisPc)
+        {
+            Show(new LinkStatus { State = LinkState.Declined });
+            if (await _wake.WaitAsync(TimeSpan.FromSeconds(10), ct)) return;
+        }
+        _wanted = null;
     }
 
     async Task<Secured> SecureAsync(Route route, CancellationToken ct)
