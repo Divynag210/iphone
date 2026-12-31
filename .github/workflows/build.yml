@@ -50,9 +50,12 @@ jobs:
   iphone:
     name: iPhone app
     runs-on: macos-15-intel # GitHub often runs out of its Apple silicon Macs.
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
       - run: bash .github/prepare-mac.sh
       - name: Build Ferry.ipa
         # Not signed here. Sideloadly signs it with the Apple ID of whoever installs it.
@@ -69,23 +72,35 @@ jobs:
           name: Ferry-iPhone
           path: ios/build/Ferry.ipa
           if-no-files-found: error
+      - name: Build the version for simulators
+        run: ios/check.sh 18 build && tar -czf ios/build/ready.tgz -C ios/build ready
+      - uses: actions/upload-artifact@v7
+        with:
+          name: simulator-build
+          path: ios/build/ready.tgz
+          retention-days: 1
 
   transfers:
     name: Real transfers, iOS ${{ matrix.ios }}
+    needs: iphone
     strategy:
       fail-fast: false
       matrix:
         ios: [18, 26]
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - run: bash .github/prepare-mac.sh
-      - name: Build and start the iPhone simulator
-        run: ios/check.sh ${{ matrix.ios }} prepare
+      - uses: actions/download-artifact@v8
+        with:
+          name: simulator-build
+          path: ios/build
+      - name: Start the iPhone simulator
+        run: tar -xzf ios/build/ready.tgz -C ios/build && ios/check.sh ${{ matrix.ios }} prepare
       - name: Pair and copy both ways
         run: ios/check.sh ${{ matrix.ios }} transfers
       - name: Restart the app
@@ -98,7 +113,9 @@ jobs:
         if: always()
         with:
           name: screens-ios-${{ matrix.ios }}
-          path: ios/build/check-${{ matrix.ios }}/*.png
+          path: |
+            ios/build/check-${{ matrix.ios }}/*.png
+            ios/build/check-${{ matrix.ios }}/tested
 
   release:
     name: Publish downloads
@@ -111,6 +128,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: files
+      - name: At least one iOS version must be tested # A simulator can get stuck on GitHub's Macs.
+        run: ls files/screens-ios-*/tested && rm files/screens-ios-*/tested
       - name: Update the "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
