@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using Ferry.Core;
+using Ferry.Core.Transport;
 
 namespace Ferry.Probe;
 
@@ -11,7 +12,7 @@ namespace Ferry.Probe;
 /// </summary>
 static class PhoneCheck
 {
-    public sealed record Options(bool Cable, string? Host, string? State, string? ExpectPhoto, string? SavePhoto, bool ExpectOutbox, bool Quick, bool Show);
+    public sealed record Options(bool Cable, string? Host, string? State, string? ExpectPhoto, string? SavePhoto, bool ExpectOutbox, bool Quick, bool Show, int Hold);
 
     static int _failures;
 
@@ -26,12 +27,16 @@ static class PhoneCheck
         var folder = Directory.CreateTempSubdirectory("ferry-check").FullName;
         var store = options.State is null ? PairingStore.InMemory() : new PairingStore(options.State, k => k, k => k);
         bool alreadyPaired = store.Phones.Count > 0;
-        bool sawCode = false;
+        bool sawCode = false, isUp = false;
+        int drops = 0;
         var events = new System.Collections.Concurrent.ConcurrentQueue<PhoneEvent>();
-        await using var link = new PhoneLink(store) { UseCable = options.Cable };
+        var usb = Environment.GetEnvironmentVariable("FERRY_USBMUX") is { } address ? new UsbMux(IPEndPoint.Parse(address)) : null; // A pretend cable.
+        await using var link = new PhoneLink(store, usb) { UseCable = options.Cable };
         link.StatusChanged += s =>
         {
-            Console.WriteLine($"      link: {s.State} {(s.Kind == LinkKind.None ? "" : s.Kind)} {(s.Code is null ? "" : $"code {s.Code}")}");
+            if (isUp && s.State != LinkState.Connected) drops++;
+            isUp = s.State == LinkState.Connected;
+            Console.WriteLine($"      {DateTime.Now:HH:mm:ss} link: {s.State} {(s.Kind == LinkKind.None ? "" : s.Kind)} {(s.Code is null ? "" : $"code {s.Code}")}");
             if (s.Code is not null) sawCode = true;
             if (s.ConfirmHere) link.AnswerPairing(true);
         };
@@ -190,6 +195,9 @@ static class PhoneCheck
             catch (LinkLostException) { }
             Console.WriteLine($"      to the iPhone: {moved / 1e6 / clock.Elapsed.TotalSeconds:0} MB/s");
         });
+
+        if (options.Hold > 0) await Task.Delay(TimeSpan.FromSeconds(options.Hold));
+        Check("stays connected the whole time", drops == 0, $"{drops} interruption(s)");
 
         try { Directory.Delete(folder, true); } catch (IOException) { }
         Console.WriteLine(_failures == 0 ? "All checks passed." : $"{_failures} check(s) failed.");

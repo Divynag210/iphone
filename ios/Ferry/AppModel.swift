@@ -56,6 +56,7 @@ final class AppModel {
         services.model = self
         services.photos.onChange = { services.events.post(.photos) }
         pcs = services.pairings.all
+        Device.readBattery()
         #if targetEnvironment(simulator)
         prepareDemo()
         #endif
@@ -92,6 +93,9 @@ final class AppModel {
     func connected(_ id: UUID, pcName: String, isCable: Bool) {
         connections[id] = Connection(pcName: pcName, isCable: isCable)
         UIApplication.shared.isIdleTimerDisabled = true // Locking the phone would end the connection.
+        #if targetEnvironment(simulator)
+        if let seconds = Self.demo("FERRY_STALL").flatMap(Double.init) { Thread.sleep(forTimeInterval: seconds) }
+        #endif
     }
 
     func disconnected(_ id: UUID) {

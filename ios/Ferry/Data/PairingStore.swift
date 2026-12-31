@@ -75,7 +75,8 @@ final class PairingStore {
     }
 }
 
-/// Facts about this phone.
+/// Facts about this phone. None of them waits for the screen, so the PC gets its answer even
+/// while the app is busy drawing.
 enum Device {
     /// iOS only tells apps "iPhone", so the model is more helpful.
     static let name: String = models[identifier] ?? "iPhone"
@@ -87,15 +88,16 @@ enum Device {
         return withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     }()
 
-    @MainActor
     static func info() -> [String: Any] {
-        let power = battery()
+        let power = battery
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        let patch = version.patchVersion > 0 ? ".\(version.patchVersion)" : ""
         let home = URL(fileURLWithPath: NSHomeDirectory())
         let space = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
         return [
             "name": name,
             "model": name,
-            "system": "iOS \(UIDevice.current.systemVersion)",
+            "system": "iOS \(version.majorVersion).\(version.minorVersion)\(patch)",
             "battery": power.level,
             "charging": power.charging,
             "freeBytes": space?.volumeAvailableCapacityForImportantUsage ?? 0,
@@ -106,11 +108,21 @@ enum Device {
         ]
     }
 
+    private static let lock = NSLock()
+    private static var lastBattery = (level: -1.0, charging: false)
+
+    /// As it was a moment ago, because iOS reads the battery only on the main thread.
+    static var battery: (level: Double, charging: Bool) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { readBattery() } }
+        return lock.withLock { lastBattery }
+    }
+
     @MainActor
-    static func battery() -> (level: Double, charging: Bool) {
+    static func readBattery() {
         UIDevice.current.isBatteryMonitoringEnabled = true
         let state = UIDevice.current.batteryState
-        return (Double(UIDevice.current.batteryLevel), state == .charging || state == .full)
+        let now = (level: Double(UIDevice.current.batteryLevel), charging: state == .charging || state == .full)
+        lock.withLock { lastBattery = now }
     }
 
     /// IPv4 addresses on Wi-Fi, and on the personal hotspot when that is on.

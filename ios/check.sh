@@ -1,7 +1,7 @@
 #!/bin/bash
 # Starts Ferry in an iPhone simulator and runs real transfers against it, with the same engine
 # the Windows app uses. Needs a Mac with Xcode, XcodeGen and the .NET 10 SDK.
-# Usage: ios/check.sh [major iOS version] [prepare | transfers | restart | background]
+# Usage: ios/check.sh [major iOS version] [prepare | transfers | restart | background | busy]
 set -euo pipefail
 cd "$(dirname "$0")"
 major=${1:-26}
@@ -66,17 +66,19 @@ prepare() {
     "update access set auth_version = 2 where service = 'kTCCServicePhotos' and client = '$app'"
 }
 
-find_phone() { # The PC must find the app on the network by itself, as it does on Wi-Fi.
-  for _ in 1 2 3 4 5; do # Starting the app takes a while on some machines.
-    dotnet build/probe/ferry-probe.dll browse > "$out/nearby.log" 2>&1 || true
-    sed -n 's/.* at \(.*\):47811$/\1/p' "$out/nearby.log" | head -1 > "$out/address"
-    if [ -s "$out/address" ]; then tell "Found on the network" notice < "$out/nearby.log"; return; fi
+find_phone() { # On Wi-Fi the PC finds the app by what it announces, and then calls the network address.
+  { ipconfig getifaddr en0 || ipconfig getifaddr en1 || echo 127.0.0.1; } > "$out/address"
+  for _ in $(seq 10); do # Starting the app takes a while on some machines.
+    dns-sd -Z _ferrylink._tcp local > "$out/nearby.log" 2>&1 & browse=$!
+    sleep 2
+    kill $browse
+    wait $browse 2> /dev/null || true
+    if grep -qE 'SRV[[:space:]]+0 0 47811 ' "$out/nearby.log" && grep -qE 'TXT[[:space:]]+"id=[^"]+" "name=[^"]+"' "$out/nearby.log"; then
+      { grep -E 'SRV|TXT' "$out/nearby.log" | tail -2; cat "$out/address"; } | tell "Announced on the network" notice
+      return
+    fi
   done
-  echo 127.0.0.1 > "$out/address"
-  dns-sd -B _ferrylink._tcp >> "$out/nearby.log" 2>&1 & bonjour=$!
-  sleep 3
-  kill $bonjour
-  tell "Not found on the network" warning < "$out/nearby.log"
+  fail "Announcement on the network" < "$out/nearby.log"
 }
 
 transfers() { # The first connection, with a code, and everything that can be copied.
@@ -114,4 +116,11 @@ background() { # iOS takes the background time away after about 30 seconds.
   judge $result "After the background"
 }
 
-for stage in ${2:-prepare transfers restart background}; do $stage; done
+busy() { # The PC must not lose the app while its screen is stuck for a while.
+  xcrun simctl terminate "$phone" $app
+  SIMCTL_CHILD_FERRY_STALL=12 start
+  result=0; check "$(cat "$out/address")" --quick --hold 15 || result=$?
+  judge $result "With a busy screen"
+}
+
+for stage in ${2:-prepare transfers restart background busy}; do $stage; done

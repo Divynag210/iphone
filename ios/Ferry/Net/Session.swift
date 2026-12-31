@@ -36,6 +36,12 @@ struct Activity: Decodable {
     let speed: Double
 }
 
+/// Shows news on the screen, in order. The network never waits for that: when it did, a busy
+/// screen held back the signs of life, and the PC gave up on a healthy connection.
+private func onScreen(_ show: @escaping @MainActor () -> Void) {
+    DispatchQueue.main.async { MainActor.assumeIsolated(show) }
+}
+
 /// Serves one connection from the PC.
 final class Session {
     private let wire: Wire
@@ -65,7 +71,7 @@ final class Session {
             )
             patience.cancel()
             services.pairings.save(link.pc, key: link.pairKey)
-            await model?.pairingsChanged()
+            onScreen { model?.pairingsChanged() }
             try await serve(link.channel, link.pc)
         } catch {
             // The PC hung up or could not prove who it is. Either way this connection is over.
@@ -79,7 +85,7 @@ final class Session {
             do {
                 switch ask.op {
                 case "info":
-                    try await channel.send(json: await Device.info())
+                    try await channel.send(json: Device.info())
                 case "photos":
                     try await channel.send(json: await services.photos.page(offset: Int(ask.offset ?? 0), limit: ask.limit ?? 500))
                 case "thumb":
@@ -93,8 +99,9 @@ final class Session {
                 case "write":
                     try await write(channel, ask)
                 case "done":
-                    services.outbox.remove(ask.id ?? "")
-                    await services.model?.finished(ask.id ?? "", note: "On the PC")
+                    let id = ask.id ?? ""
+                    services.outbox.remove(id)
+                    onScreen { [services] in services.model?.finished(id, note: "On the PC") }
                     try await channel.send(json: ["ok": true])
                 case "events":
                     return try await sendEvents(channel, pc)
@@ -136,17 +143,17 @@ final class Session {
 
     private func read(_ channel: SecureChannel, from offset: Int64) async throws {
         guard let (source, id) = opened else { throw Refusal.gone }
-        let meter = await Meter(services.model, Transfer(id: id, name: source.name, toPhone: false, size: source.size, moved: offset, state: .moving))
+        let meter = Meter(services.model, Transfer(id: id, name: source.name, toPhone: false, size: source.size, moved: offset, state: .moving))
         do {
             let total = try await source.stream(from: offset) { chunk in
                 try await channel.send(.data, chunk)
-                await meter.add(chunk.count)
+                meter.add(chunk.count)
             }
             try await channel.send(end: total)
             // Things sent from this phone are finished when the PC says "done".
-            if services.outbox.find(id) == nil { await meter.finish("On the PC") }
+            if services.outbox.find(id) == nil { meter.finish("On the PC") }
         } catch {
-            await meter.stop()
+            meter.stop()
             throw error
         }
     }
@@ -158,14 +165,14 @@ final class Session {
         let part = try services.files.beginUpload(upload, size: size)
         defer { part.close() }
         try await channel.send(json: ["offset": part.length])
-        let meter = await Meter(services.model, Transfer(id: upload, name: name, toPhone: true, size: size, moved: part.length, state: .moving))
+        let meter = Meter(services.model, Transfer(id: upload, name: name, toPhone: true, size: size, moved: part.length, state: .moving))
         do {
             receiving: while true {
                 let frame = try await channel.receive()
                 switch frame.kind {
                 case .data:
                     try part.append(frame.payload)
-                    await meter.add(frame.payload.count)
+                    meter.add(frame.payload.count)
                 case .end:
                     guard frame.payload.bigEndianInteger == Int(part.length) else { throw WireError.badFrame }
                     break receiving
@@ -177,15 +184,15 @@ final class Session {
             let modified = Date(timeIntervalSince1970: ask.modified ?? Date().timeIntervalSince1970)
             if ask.photos == true, await services.photos.save(part.url, name: name) {
                 try await channel.send(json: ["savedTo": "photos", "name": name])
-                await meter.finish("Saved to Photos")
+                meter.finish("Saved to Photos")
             } else {
                 let saved = try services.files.keep(part.url, name: name, folder: ask.path ?? "", modified: modified)
                 try await channel.send(json: ["savedTo": "files", "name": saved])
-                await meter.finish("Saved to Files")
+                meter.finish("Saved to Files")
                 services.events.post(.files)
             }
         } catch {
-            await meter.stop()
+            meter.stop()
             throw error
         }
     }
@@ -201,7 +208,7 @@ final class Session {
             while true {
                 let ask = try await self.receive(channel)
                 heard.now()
-                await services.model?.hear(ask.activity)
+                onScreen { services.model?.hear(ask.activity) }
             }
         }
         let clock = Task {
@@ -210,13 +217,14 @@ final class Session {
                 try await Task.sleep(for: .seconds(2))
             }
         }
-        await services.model?.connected(id, pcName: pc.name, isCable: wire.isCable)
+        let isCable = wire.isCable
+        onScreen { services.model?.connected(id, pcName: pc.name, isCable: isCable) }
         defer {
             ears.cancel()
             clock.cancel()
             services.events.stop(id)
             wire.cancel()
-            Task { @MainActor in services.model?.disconnected(id) }
+            onScreen { services.model?.disconnected(id) }
         }
 
         try await sendOutbox(channel)
@@ -224,7 +232,7 @@ final class Session {
             switch event {
             case .tick:
                 guard heard.secondsAgo < 8 else { throw WireError.closed }
-                let battery = await Device.battery()
+                let battery = Device.battery
                 try await channel.send(json: ["event": "ping", "battery": battery.level, "charging": battery.charging])
             case .outbox: try await sendOutbox(channel)
             case .photos: try await channel.send(json: ["event": "photos"])
@@ -241,31 +249,33 @@ final class Session {
 
 /// Tells the screen about progress, a few times a second at most.
 private final class Meter {
-    private weak var model: AppModel?
+    private let model: AppModel?
     private let id: String
     private var moved: Int64
     private var told = Date.distantPast
 
-    init(_ model: AppModel?, _ transfer: Transfer) async {
+    init(_ model: AppModel?, _ transfer: Transfer) {
         self.model = model
         id = transfer.id
         moved = transfer.moved
-        await model?.began(transfer)
+        onScreen { model?.began(transfer) }
     }
 
-    func add(_ bytes: Int) async {
+    func add(_ bytes: Int) {
         moved += Int64(bytes)
         guard Date().timeIntervalSince(told) > 0.15 else { return }
         told = Date()
-        await model?.moved(id, to: moved)
+        onScreen { [model, id, moved] in model?.moved(id, to: moved) }
     }
 
-    func finish(_ note: String) async {
-        await model?.moved(id, to: moved)
-        await model?.finished(id, note: note)
+    func finish(_ note: String) {
+        onScreen { [model, id, moved] in
+            model?.moved(id, to: moved)
+            model?.finished(id, note: note)
+        }
     }
 
-    func stop() async { await model?.interrupted(id) }
+    func stop() { onScreen { [model, id] in model?.interrupted(id) } }
 }
 
 private final class LastHeard {

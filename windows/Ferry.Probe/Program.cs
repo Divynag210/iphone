@@ -31,7 +31,7 @@ switch (args.FirstOrDefault())
     case "check":
         return await PhoneCheck.RunAsync(new PhoneCheck.Options(
             Cable: Flag("cable"), Host: Option("host"), State: Option("state"), ExpectPhoto: Option("expect-photo"),
-            SavePhoto: Option("save-photo"), ExpectOutbox: Flag("expect-outbox"), Quick: Flag("quick"), Show: Flag("show")));
+            SavePhoto: Option("save-photo"), ExpectOutbox: Flag("expect-outbox"), Quick: Flag("quick"), Show: Flag("show"), Hold: int.Parse(Option("hold") ?? "0")));
 
     default:
         Console.WriteLine("""

@@ -49,23 +49,11 @@ jobs:
 
   iphone:
     name: iPhone app
-    # GitHub is often short of Apple silicon Macs, so one Intel Mac does it all. It has simulators
-    # for iOS 18 and iOS 26.
-    runs-on: macos-15-intel
-    timeout-minutes: 75
+    runs-on: macos-15-intel # GitHub often runs out of its Apple silicon Macs.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 10.0.x
-      - name: Get XcodeGen # Homebrew has none for Intel Macs.
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c
-          unzip -q xcodegen.zip
-          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - run: echo "DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer" >> "$GITHUB_ENV"
+      - run: .github/prepare-mac.sh
       - name: Build Ferry.ipa
         # Not signed here. Sideloadly signs it with the Apple ID of whoever installs it.
         run: |
@@ -81,27 +69,41 @@ jobs:
           name: Ferry-iPhone
           path: ios/build/Ferry.ipa
           if-no-files-found: error
-      - name: iOS 18, build and start the simulator
-        run: ios/check.sh 18 prepare
-      - name: iOS 18, pair and copy both ways
-        run: ios/check.sh 18 transfers
-      - name: iOS 18, restart the app
-        run: ios/check.sh 18 restart
-      - name: iOS 18, leave the app and come back
-        run: ios/check.sh 18 background
-      - name: iOS 26, all of it again
-        if: ${{ !cancelled() }}
-        run: xcrun simctl shutdown all && ios/check.sh 26
+
+  transfers:
+    name: Real transfers, iOS ${{ matrix.ios }}
+    strategy:
+      fail-fast: false
+      matrix:
+        ios: [18, 26]
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: .github/prepare-mac.sh
+      - name: Build and start the iPhone simulator
+        run: ios/check.sh ${{ matrix.ios }} prepare
+      - name: Pair and copy both ways
+        run: ios/check.sh ${{ matrix.ios }} transfers
+      - name: Restart the app
+        run: ios/check.sh ${{ matrix.ios }} restart
+      - name: Leave the app and come back
+        run: ios/check.sh ${{ matrix.ios }} background
+      - name: Stay connected while the screen is busy
+        run: ios/check.sh ${{ matrix.ios }} busy
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: screens-iphone
-          path: ios/build/check-*/*.png
+          name: screens-ios-${{ matrix.ios }}
+          path: ios/build/check-${{ matrix.ios }}/*.png
 
   release:
     name: Publish downloads
     if: github.ref == 'refs/heads/main'
-    needs: [windows, iphone]
+    needs: [windows, iphone, transfers]
     runs-on: ubuntu-latest
     permissions:
       contents: write
