@@ -15,6 +15,7 @@ switch (args.FirstOrDefault())
             int pause = int.Parse(Option("pause-ms") ?? "4");
             phone.Pace = () => Task.Delay(pause);
             phone.Allow = async (_, _) => { await Task.Delay(int.Parse(Option("allow-ms") ?? "1500")); return true; };
+            if (Option("ask-ms") is { } ask) phone.AskForPhotos = () => Task.Delay(int.Parse(ask));
             foreach (var (name, size) in new[] { ("Trip notes.pdf", 1_840_000), ("Invoices/2026-11.pdf", 220_000), ("Invoices/2026-12.pdf", 240_000), ("Voice memo.m4a", 5_300_000) })
                 phone.Files[name] = new FakePhone.Item(Path.GetFileName(name), new byte[size], DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             Console.WriteLine($"FERRY_USBMUX={usb.Endpoint}");

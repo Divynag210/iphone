@@ -132,6 +132,7 @@ public sealed class PhotosViewModel(PhoneLink link) : Observable
     List<PhotoTile> _all = [];
     PhotoTile[] _shown = [];
     string _filter = "all";
+    string? _message;
     int _columns = 6, _anchor = -1, _selected;
     double _tileSize = Wanted;
     bool _isLoading, _quiet;
@@ -139,7 +140,7 @@ public sealed class PhotosViewModel(PhoneLink link) : Observable
     public IReadOnlyList<PhotoRow> Rows { get; private set; } = [];
     public bool IsLoaded { get; private set; }
     public bool IsLoading { get => _isLoading; private set => Set(ref _isLoading, value); }
-    public string? Message { get; private set; }
+    public string? Message { get => _message; private set { Set(ref _message, value); Raise(nameof(HasMessage)); } }
     public bool HasMessage => Message is not null;
     public string CountText => IsLoading && _all.Count == 0 ? "Loading…" : Text.Count(_shown.Length, "item", "items");
     public int SelectedCount { get => _selected; private set => Set(ref _selected, value); }
@@ -148,12 +149,17 @@ public sealed class PhotosViewModel(PhoneLink link) : Observable
     public bool OnlyPhotos { get => _filter == "photos"; set { if (value) Filter("photos"); } }
     public bool OnlyVideos { get => _filter == "videos"; set { if (value) Filter("videos"); } }
 
-    public async Task LoadAsync(string access)
+    Task<string> AccessAsync() => link.UseAsync(async (phone, ct) => (await phone.CallAsync<PhoneInfo>(new { op = "info" }, ct)).PhotoAccess, CancellationToken.None);
+
+    public async Task LoadAsync()
     {
         IsLoading = true;
         Raise(nameof(CountText));
         try
         {
+            var access = await AccessAsync();
+            bool asks = access == "ask"; // iOS asks when the first page is requested, and that request waits for the answer.
+            if (asks) Message = "Look at your iPhone and allow Ferry to see your photos.";
             var known = _all.ToDictionary(t => t.Asset.Id);
             var tiles = new List<PhotoTile>();
             int total = 1;
@@ -169,10 +175,10 @@ public sealed class PhotosViewModel(PhoneLink link) : Observable
             }
             _all = tiles;
             IsLoaded = true;
+            if (asks) access = await AccessAsync();
             Message = access switch
             {
                 "denied" => "Ferry can't see your photos. On the iPhone, open Settings, find Ferry under Apps, tap Photos and choose Full Access.",
-                "ask" => "Look at your iPhone and allow Ferry to see your photos.",
                 "limited" => "You are seeing only the photos you picked for Ferry. For all of them, choose Full Access in the iPhone's Settings under Apps, Ferry, Photos.",
                 _ => tiles.Count == 0 ? "There are no photos on this iPhone." : null,
             };

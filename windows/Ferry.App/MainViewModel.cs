@@ -252,7 +252,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
             Raise();
         }
         // After a short drop the lists are still good; the phone announces changes itself.
-        if (!Photos.IsLoaded) await Photos.LoadAsync(_status.Phone?.PhotoAccess ?? "full");
+        if (!Photos.IsLoaded) await Photos.LoadAsync();
         if (!Files.IsLoaded) await Files.OpenAsync("");
     }
 
@@ -267,8 +267,7 @@ public sealed class MainViewModel : Observable, IAsyncDisposable
                 Say($"Receiving {Text.Count(jobs.Count, "item", "items")} from the iPhone");
                 break;
             case "photos":
-                var info = await Try(() => Link.UseAsync((p, ct) => p.CallAsync<PhoneInfo>(new { op = "info" }, ct), CancellationToken.None));
-                if (!Photos.IsLoading) await Photos.LoadAsync(info?.PhotoAccess ?? "full");
+                if (!Photos.IsLoading) await Photos.LoadAsync();
                 break;
             case "files":
                 await Files.ReloadAsync();

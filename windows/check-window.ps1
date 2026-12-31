@@ -37,6 +37,8 @@ function Open-Ferry([string]$theme) {
   $app = Start-Process $Exe -PassThru
   Wait-For { $app.Refresh(); $app.MainWindowHandle -ne 0 } | Out-Null
   [Win]::SetWindowPos($app.MainWindowHandle, [IntPtr]::Zero, 0, 0, 1080, 780, 0x0010) | Out-Null
+  # While a window is starting, Windows hands out a stand-in that stays empty for good.
+  Wait-For { $script:window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle); $window.Current.ClassName -eq 'Window' } | Out-Null
   $app
 }
 function Save-Picture([Diagnostics.Process]$app, [string]$name) {
@@ -54,7 +56,7 @@ function Save-Picture([Diagnostics.Process]$app, [string]$name) {
   Test-That "draws $name" ($colours.Count -gt 100) "$($colours.Count) colours"
 }
 
-$demo = Start-Process $Probe -ArgumentList 'demo --allow-ms 5000 --pause-ms 40 --photo-bytes 6000000' -RedirectStandardOutput "$work\demo.txt" -WindowStyle Hidden -PassThru
+$demo = Start-Process $Probe -ArgumentList 'demo --allow-ms 5000 --ask-ms 4000 --pause-ms 40 --photo-bytes 6000000' -RedirectStandardOutput "$work\demo.txt" -WindowStyle Hidden -PassThru
 $app = $null
 try {
   Wait-For { $demo.HasExited -or (Get-Content "$work\demo.txt" -ErrorAction SilentlyContinue) } | Out-Null
@@ -64,13 +66,15 @@ try {
   @{ Destination = "$work\copies"; Jpeg = $false; Motion = $false; ToPhotos = $true } | ConvertTo-Json | Out-File "$work\settings.json" -Encoding ascii
 
   $app = Open-Ferry 'light'
-  $window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
   Test-That 'shows the pairing code' (Wait-For { Find-Item 'Compare the codes' })
   Save-Picture $app 'pc-1-pairing'
 
   $toggles = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::IsTogglePatternAvailableProperty), $true
   function Get-Photos { @($window.FindAll('Descendants', $toggles) | Where-Object { $_.Current.Name -match '^(Photo|Video), ' }) }
+  $hint = 'Look at your iPhone and allow Ferry to see your photos.'
+  Test-That 'points to the question on the iPhone' (Wait-For { (Find-Item $hint) -and (Get-Photos).Count -eq 0 } 8)
   Test-That 'shows the photos' (Wait-For { (Get-Photos).Count -gt 10 })
+  Test-That 'drops the hint after the answer' (Wait-For { -not (Find-Item $hint) } 3)
   Start-Sleep 2
   $photos = Get-Photos
   foreach ($i in 0, 1, 3, 4, 8, 9) { $photos[$i].GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
@@ -84,7 +88,6 @@ try {
   Stop-Process -Id $app.Id -Force
 
   $app = Open-Ferry 'dark'
-  $window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
   Test-That 'connects again without a code' (Wait-For { (Get-Photos).Count -gt 10 } 8)
   Start-Sleep 2
   Save-Picture $app 'pc-4-dark'

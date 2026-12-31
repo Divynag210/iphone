@@ -33,6 +33,8 @@ public sealed class FakePhone : IAsyncDisposable
     public ConcurrentDictionary<string, Item> Outbox { get; } = new();
     public ConcurrentQueue<long> ReadOffsets { get; } = new();
     /// <summary>Slows file data down, per chunk. Tests use it to interrupt a transfer half-way.</summary>
+    /// <summary>Not null while this phone still has to ask whether photos may be seen. The answer takes as long as the task.</summary>
+    public Func<Task>? AskForPhotos { get; set; }
     public Func<Task> Pace { get; set; } = () => Task.CompletedTask;
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -105,10 +107,11 @@ public sealed class FakePhone : IAsyncDisposable
                     await channel.SendJsonAsync(new PhoneInfo
                     {
                         Name = Me.Name, Model = "iPhone 12", System = "iOS 18.5", Battery = 0.82, Charging = true, FreeBytes = 41_000_000_000,
-                        TotalBytes = 128_000_000_000, PhotoAccess = "full", Addresses = ["127.0.0.1"], AppVersion = "1.0.0",
+                        TotalBytes = 128_000_000_000, PhotoAccess = AskForPhotos is null ? "full" : "ask", Addresses = ["127.0.0.1"], AppVersion = "1.0.0",
                     }, ct);
                     break;
                 case "photos":
+                    if (AskForPhotos is { } answer) { await answer(); AskForPhotos = null; }
                     await channel.SendJsonAsync(new PhotoPage(Photos.Count, [.. Photos.Skip(ask.Offset).Take(ask.Limit)]), ct);
                     break;
                 case "thumb":

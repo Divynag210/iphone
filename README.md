@@ -60,7 +60,8 @@ leave them; the copy continues when you come back.
 | iPhone | Developer Mode, and trusting your Apple ID | Opening an app from outside the App Store | The app does not start |
 | PC | None | The PC always calls the iPhone, so there is no firewall question and no administrator password | |
 
-You can change the Photos and Local Network answers later in **Settings > Ferry** on the iPhone.
+You can change the Photos and Local Network answers later on the iPhone in **Settings > Apps >
+Ferry** (iOS 17: **Settings > Ferry**).
 
 Everything goes directly from one device to the other, encrypted. There is no account and no
 server. Ferry cannot reach messages, call history, WhatsApp chats or other apps' data, because
@@ -72,9 +73,10 @@ iOS does not let any app read those.
 - **The PC does not notice the cable:** unlock the iPhone and tap Trust. Try another cable,
   as some only charge. Install iTunes or Apple Devices.
 - **Wi-Fi does not find the iPhone:** check that both use the same network, and Local Network
-  in **Settings > Ferry**. Guest networks and some routers keep devices apart. You can also
+  in the iPhone's settings for Ferry. Guest networks and some routers keep devices apart. You can also
   type the address from Ferry's settings on the iPhone into Ferry's settings on the PC.
-- **Photos are missing on the PC:** give Ferry full access in **Settings > Ferry > Photos**.
+- **Photos are missing on the PC:** give Ferry full access to Photos in the iPhone's
+  settings for Ferry.
 - **A photo fails to copy:** it may only be in iCloud. The iPhone downloads it first and needs
   the internet for that.
 
