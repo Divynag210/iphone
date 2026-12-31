@@ -263,6 +263,7 @@ public sealed class SmallTests
     [InlineData("name. ", "name")]
     [InlineData("con.txt", "_con.txt")]
     [InlineData("...", "file")]
+    [InlineData("Mu\u0308ller.pdf", "M\u00FCller.pdf")] // The iPhone writes "u" and dots, Windows expects one letter.
     public void Names_are_made_safe(string given, string expected) => Assert.Equal(expected, TransferQueue.SafeName(given));
 
     [Fact]

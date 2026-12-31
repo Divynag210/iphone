@@ -58,6 +58,9 @@ prepare() {
   xcrun simctl install "$phone" build/simulator/Build/Products/Debug-iphonesimulator/Ferry.app
   xcrun simctl privacy "$phone" grant photos $app
   xcrun simctl privacy "$phone" grant photos-add $app
+  # simctl writes down the kind of answer iOS 13 used. Since iOS 14 photo access needs version 2.
+  sqlite3 ~/Library/Developer/CoreSimulator/Devices/"$phone"/data/Library/TCC/TCC.db \
+    "update access set auth_version = 2 where service = 'kTCCServicePhotos' and client = '$app'"
 }
 
 transfers() { # The first connection, with a code, and everything that can be copied.

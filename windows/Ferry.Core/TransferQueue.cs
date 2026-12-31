@@ -311,7 +311,7 @@ public sealed class TransferQueue : IAsyncDisposable
     public static string SafeName(string name)
     {
         const string forbidden = "<>:\"/\\|?*";
-        var clean = new string([.. name.Select(c => c < ' ' || forbidden.Contains(c) ? '_' : c)]).TrimEnd(' ', '.');
+        var clean = new string([.. name.Normalize().Select(c => c < ' ' || forbidden.Contains(c) ? '_' : c)]).TrimEnd(' ', '.');
         var stem = clean.Split('.')[0].Trim().ToUpperInvariant();
         bool reserved = stem is "CON" or "PRN" or "AUX" or "NUL" || (stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && char.IsDigit(stem[3]));
         return clean.Length == 0 ? "file" : reserved ? "_" + clean : clean;

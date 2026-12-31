@@ -24,7 +24,7 @@ final class FileStore {
         guard let entries = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles) else { throw Refusal.gone }
         let rows: [(name: String, isFolder: Bool, size: Int, modified: Double)] = entries.map { url in
             let values = try? url.resourceValues(forKeys: keys)
-            return (url.lastPathComponent, values?.isDirectory ?? false, values?.fileSize ?? 0, values?.contentModificationDate?.timeIntervalSince1970 ?? 0)
+            return (url.plainName, values?.isDirectory ?? false, values?.fileSize ?? 0, values?.contentModificationDate?.timeIntervalSince1970 ?? 0)
         }
         let sorted = rows.sorted { a, b in
             if a.isFolder != b.isFolder { return a.isFolder }
@@ -70,7 +70,7 @@ final class FileStore {
         }
         try files.moveItem(at: part, to: url)
         try? files.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
-        return url.lastPathComponent
+        return url.plainName
     }
 
     private func forgetOldUploads() {
@@ -80,6 +80,11 @@ final class FileStore {
             if (modified ?? .distantPast) < old { try? files.removeItem(at: url) }
         }
     }
+}
+
+extension URL {
+    /// The file name with one character for "ü", as Windows writes it. iOS stores a "u" and separate dots.
+    var plainName: String { lastPathComponent.precomposedStringWithCanonicalMapping }
 }
 
 /// An upload on its way in.
@@ -119,7 +124,7 @@ struct FileSource: ReadSource {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .creationDateKey, .contentModificationDateKey])
         guard let values, values.isRegularFile == true else { throw Refusal.gone }
         self.url = url
-        name = url.lastPathComponent
+        name = url.plainName
         size = Int64(values.fileSize ?? 0)
         modified = (values.contentModificationDate ?? Date()).timeIntervalSince1970
         created = (values.creationDate ?? values.contentModificationDate ?? Date()).timeIntervalSince1970
